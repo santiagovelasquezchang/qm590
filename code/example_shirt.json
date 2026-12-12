@@ -1,0 +1,23 @@
+{
+ "delta": 0.5,
+ "T": 5000,
+ "seeds": 40,
+ "story": {
+  "Fair seller, knows demand (benchmark)": {
+   "revenue": 31202.2159884218,
+   "regret": 0.0
+  },
+  "Stops after trial (ETC, tau=2)": {
+   "revenue": 28975.18972671057,
+   "regret": 2227.026261711229
+  },
+  "Keeps learning (adaptive, c=1)": {
+   "revenue": 30146.322082163657,
+   "regret": 1055.89390625814
+  },
+  "Ignores fairness, knows demand": {
+   "revenue": 33449.950891957014,
+   "regret": -2247.7349035352167
+  }
+ }
+}

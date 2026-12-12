@@ -1,0 +1,233 @@
+\documentclass{article}
+\usepackage[preprint]{neurips_2026}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{amsfonts,amsmath,amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+
+\title{Exploration Schedules for Fairness-Constrained Contextual Dynamic Pricing}
+
+\author{%
+  Santiago Velasquez \quad\quad Nicolas Tovar \\
+  \normalfont Purdue University \\
+  \normalfont\texttt{Velasqs33@purdue.edu} \quad \texttt{ntovar@purdue.edu}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Sellers can raise revenue by charging different customers different prices, but this can create large price gaps between customer groups, so fairness limits on these gaps are a natural requirement. We start from the model of Liu and Sun: a seller who does not know demand learns a separate linear demand curve for each of two groups, keeps the gap between the two prices below a tolerance $\delta$, and faces buyers who can misreport their group at a cost $C_0$. Their policy explores random prices for a fixed number of rounds, $\lceil\tau\sqrt T\rceil$, and then stops learning. We ask a simple question: would a short warm-up followed by updating the estimates every round lose less revenue, without breaking the fairness limit? In simulations with up to 50{,}000 rounds and 20--40 random seeds, the adaptive policy's regret stays roughly flat as $T$ grows, while the fixed-exploration policy's regret grows at about a $\sqrt T$ rate. The picture depends on tuning: with the default warm-ups the baseline wins at $T=1000$ and most of the adaptive policy's advantage at $T=5000$ comes from exploring for less time, but with both warm-ups tuned the adaptive policy is 2.6 to 4.4 times lower at every horizon we tried. Over 30 random configurations the default adaptive policy beats the better standard baseline in 27, by a median 6\%. With the settings Liu and Sun report, our version of their policy reduces regret by 34.9\% relative to a benchmark where buyers never learn, and regret jumps once $\delta$ passes $C_0$ because buyers start to misreport, also when they predict the gap with a regression tree. All results come from simulations; we use no real data and had no access to the authors' code.
+\end{abstract}
+
+\section{Background and primary papers}
+\label{sec:background}
+Online sellers can now set a price for each customer based on information such as location, income, or purchase history. This tends to raise revenue. The trouble starts when the prices end up systematically different for groups defined by protected attributes: that can break regulations, damage customer trust, and even lead the group that pays more to misreport its group to get a lower price \citep{liu2026fairstrategic}. A seller who wants to be fair therefore has to cap the price gap. And since the seller does not know demand, it has to learn it while it is already selling. This paper examines one choice within that learning problem: how long should the seller explore, and should it ever stop learning?
+
+We work within the model of \citet{liu2026fairstrategic} (Section~\ref{sec:background}). What we contribute is empirical. First, we implement their model and policy with the simulation settings they report. Second, we try an alternative ``adaptive'' policy that never stops learning. Third, we compare the two across horizons, noise levels, dimensions, group shares, customer heterogeneity, and fairness tolerances, including an experiment with strategic buyers. Fourth, we say plainly where the adaptive policy helps and where it does not. We do not claim any new theory.
+
+\paragraph{Running example.} To keep the ideas concrete we use an online football-shirt retailer modeled on Classic Football Shirts, a UK store founded in 2006 that sells vintage and current shirts worldwide \citep{cfs2026about}. This is an illustration only: we have no data from this company and do not claim it prices this way. A \emph{customer} lands on a shirt page; the \emph{features} $x_t$ are what the seller sees (club, decade, condition, rarity); the two \emph{groups} could be buyers in the UK and abroad; the \emph{price} $p_t$ is the price shown; and $\delta$ is the largest difference allowed between the two groups' prices for the same shirt. A \emph{strategic buyer} is a customer from the higher-priced group who pays a cost $C_0$ (say, a forwarding address) to be treated as the other group. \emph{Exploration} means varying prices on purpose to learn what shoppers will pay, and each wrong price costs margin. Our question is whether the store should stop experimenting after a fixed trial or keep adjusting after every sale. The example also shows what our model leaves out: vintage shirts are often unique items, and interest can jump after a match, whereas we assume fixed demand.
+
+
+\subsection{Setting and notation}
+Time is divided into rounds $t=1,\dots,T$. In round $t$ a buyer arrives with observable features $x_t\in\R^d$ (write $\tilde x_t=(1,x_t^\top)^\top$) and belongs to a group $g_t\in\{0,1\}$ (group $0$ with probability $q$). The seller posts a price $p_t\in(0,B)$ and observes realized demand
+\begin{equation}
+  y_t=\alpha_{g_t}\,p_t+\beta_{g_t}^\top\tilde x_t+\varepsilon_t,\qquad \alpha_g<0,\ \varepsilon_t \text{ zero-mean sub-Gaussian},
+  \label{eq:demand}
+\end{equation}
+so the expected revenue of group $g$ at price $p$ is $r_g(p;x)=p\,(\alpha_g p+\beta_g^\top\tilde x)$. Prices are \emph{fair} if the gap is at most a tolerance $\delta\ge 0$: $|p_{0t}-p_{1t}|\le\delta$. The clairvoyant benchmark maximizes the $q$-weighted expected revenue under this constraint. \emph{Regret} is the cumulative difference between the benchmark's and the policy's expected revenue.
+
+\subsection{Primary paper: \citet{liu2026fairstrategic}}
+\paragraph{The problem.} The seller sees each buyer's features but not the buyer's true group $G_t$. Group $0$ is the disadvantaged group, the one that ends up with the higher price. A group-$0$ buyer can pretend to belong to group $1$ by paying a fixed, public cost $C_0>0$, and will do so only when the price gap they expect is bigger than $C_0$. Buyers work out that gap from past public prices using a regression oracle. To keep everyone truthful, the seller picks $\delta<C_0$.
+\paragraph{The policy.} It runs in two phases. In the exploration phase, which lasts $T_0=\lceil\tau\sqrt T\rceil$ rounds, the seller shows the same random price to both groups. Nobody gains from lying at that point, so the true groups come out, and the parameters are fitted by constrained least squares. In the exploitation phase, buyers report a group and the seller posts the fair price for that group, computed from the estimates. To allow for estimation error, the threshold is tightened by $c_\delta\sqrt{\log T_0/T_0}$.
+\paragraph{Assumptions and results.} They assume bounded prices and features, i.i.d.\ features, and a positive smallest eigenvalue of $\E[\tilde x\tilde x^\top]$ so that the parameters can be identified. They also assume the buyers' learner is realizable and that its error shrinks. A policy that ignores strategic misreporting can have linear regret on some instances. Theirs has regret $O(\sqrt T+H(T))$, where $H(T)$ adds up the chances that buyers misjudge the fairness level. If buyers learn quickly, that is $O(\sqrt T)$, and no policy can beat $\Omega(\sqrt T)$.
+\paragraph{Their experiments.} We read the simulation and real-data sections but not the proofs. Their simulations use $d=3$, features uniform on $[-2,2]$, noise $N(0,1)$, $\alpha_0=\alpha_1=-1$, $\beta_0=(2,\nicefrac12,1,1)$, $\beta_1=(1,\nicefrac14,\nicefrac12,\nicefrac12)$, $C_0=0.8$, $\delta=0.799$, $B=3$, $\tau=10$ and 20 runs, and buyers learn the gap with a decision tree or a small neural network. The benchmark uses the same fair-price rule, but with buyers who never learn the fairness level, so group-$0$ buyers always misreport. The real data are 2022 HMDA loan records (480{,}776 after trimming); a linear demand model is fitted to them and treated as the truth. The text of Section 6 reports an average regret reduction of 30.71\% against the benchmark, while the abstract says 35.06\%, and we could not resolve the difference. The authors note that $C_0$ is assumed known and public, that demand is linear, and that regret rises when demand is misspecified.
+
+\subsection{Complementary papers}
+\citet{cohen2025fairness} look at pricing with unknown demand under two kinds of fairness: \emph{price fairness}, meaning similar prices across groups and stable prices over time, and \emph{demand fairness}, meaning similar demand across groups. For price fairness they propose an algorithm built on an infrequently updated UCB, with near-optimal regret and an extension to non-stationary demand. For demand fairness they adapt a primal--dual framework, again with near-optimal regret. These statements come from the abstract, and we did not check the exact rates. \citet{chen2023fairness} study two groups with nonparametric demand and a \emph{relative} constraint: the price gap can be at most a fraction $\lambda$ of the gap between the unconstrained optimal prices. They show $\widetilde O(T^{4/5})$ regret with a matching lower bound. That is slower than the $\sqrt T$ rate for absolute gap constraints, because the relative constraint depends on optimal prices that are unknown. We use the absolute gap $|p_0-p_1|\le\delta$ of \citet{liu2026fairstrategic}.
+
+\citet{ban2021personalized} study personalized pricing when demand depends on $s$ of $d$ features. They show that any policy has regret at least of order $s\sqrt T$, give a policy with regret of order $s\sqrt T\log T$ for a semi-clairvoyant seller, get $s\sqrt T(\log d+\log T)$ when the relevant features are unknown, and report a 47\% revenue improvement over a loan company's historical prices. \citet{jiang2026nonstationary} study demand that changes over time, with a change-point algorithm whose regret adapts to abrupt and smooth change. We keep the parameters fixed.
+
+\paragraph{Key closed form.} Let $b_g=\beta_g^\top\tilde x$. Without the constraint the optimal prices are $p_g^\ast=-b_g/(2\alpha_g)$. If $|p_0^\ast-p_1^\ast|\le\delta$ they are used; otherwise the constraint binds with $p_0-p_1=d$, $d=\delta\,\mathrm{sign}(p_0^\ast-p_1^\ast)$, and the objective is a concave quadratic in $p_1$:
+\begin{equation}
+  p_1=-\frac{q(2\alpha_0 d+b_0)+(1-q)b_1}{2\,(q\alpha_0+(1-q)\alpha_1)},\qquad p_0=p_1+d .
+  \label{eq:fair}
+\end{equation}
+When prices must also stay in $[0.01,B]$ we instead maximize the concave problem by an exact one-dimensional grid search (240 points), which agrees with \eqref{eq:fair} when the box does not bind.
+
+\section{Research question and extension}
+\label{sec:question}
+\paragraph{Research question.} \emph{In the fairness-constrained contextual pricing model of \citet{liu2026fairstrategic}, does replacing the fixed-length exploration phase by continual learning (a short warm-up followed by always-updated estimates) reduce regret, for which horizons, and what happens when buyers can misreport?}
+
+\paragraph{What is new.} The baseline stops learning after $T_0=\lceil \tau\sqrt T\rceil$ rounds, and during that phase it draws prices from the whole interval $(0,B)$. We study an \emph{adaptive} policy with three differences: it uses a short warm-up, it re-estimates both groups' parameters every round, and it can add a small shrinking perturbation to both group prices. The perturbation is common to both groups, so the gap does not change.
+
+\paragraph{Hypotheses.}
+\textbf{H1:} the adaptive policy has lower regret than the baseline at $T=5000$, and its advantage grows with $T$ because the baseline stops learning.
+\textbf{H2:} the realized price gap never exceeds the tolerance.
+\textbf{H3:} forced exploration is unnecessary when contexts are diverse; greedy re-estimation can fail when they are not.
+\textbf{H4 (strategic buyers):} regret is insensitive to $\delta$ while $\delta<C_0$ and rises sharply once $\delta>C_0$, when misreporting becomes profitable.
+\textbf{H5 (sanity check):} with the settings of \citet{liu2026fairstrategic}, their policy beats the never-learning-buyers benchmark by a margin of the same order as they report.
+Each is rejected by the opposite pattern in the experiments below.
+
+\section{Approach and feasibility}
+\label{sec:approach}
+\subsection{Policies}
+\paragraph{ETC (baseline).} Warm-up of $T_0=\lceil\tau\sqrt T\rceil$ rounds with a common uniform price; per-group least squares on $(p_t,\tilde x_t)$; afterwards fair prices from the estimates (with the $c_\delta$ tightening when we replicate their setting).
+\paragraph{Adaptive.} Warm-up of $n_0$ rounds (default 60) with a common uniform price; then every round: ridge re-estimation ($\lambda=10^{-3}$) on all past data of each group, fair prices from the estimates, plus a common perturbation $\eta_t=c\,t^{-1/4}\xi_t$ with $\xi_t$ a random sign ($c=0$ is greedy). Estimated price coefficients are clipped to be negative. Appendix~\ref{app:alg} gives details.
+\paragraph{Benchmarks.} \emph{Clairvoyant fair}: true parameters under the same constraint (regret is measured against it); \emph{clairvoyant unfair}: ignores the constraint. In the strategic experiments we also run the benchmark of \citet{liu2026fairstrategic}: the ETC policy with buyers who never learn the fairness level.
+
+\subsection{Simulators}
+\paragraph{Setting A (ours).} $d=3$, features i.i.d.\ uniform on $[0,1]$, $q=0.5$, $B=10$, $\sigma=0.5$, $(\alpha_0,\alpha_1)=(-1.2,-0.8)$, $\beta_0=(3,1,0.5,0.5)$, $\beta_1=(4.5,1,0.8,0.5)$; $\delta=0.5$ unless stated, and the unconstrained optimal prices differ by up to $\approx2.15$, so the constraint binds. Group $1$ pays more here; buyers are not strategic.
+\paragraph{Setting B (settings reported by Liu--Sun).} $d=3$, features uniform on $[-2,2]$, noise $N(0,1)$, $\alpha_0=\alpha_1=-1$, $\beta_0=(2,\nicefrac12,1,1)$, $\beta_1=(1,\nicefrac14,\nicefrac12,\nicefrac12)$, $B=3$, $q=0.5$, $C_0=0.8$, $\tau=10$, $c_\delta=1$. Group $0$ pays more. They do not report $T$ for this experiment; we use $T=5000$. We do \emph{not} implement their tree/neural-network buyer learners.
+\paragraph{Strategic buyers.} In setting B a group-$0$ buyer misreports as group $1$ when the posted gap $p_0-p_1$ exceeds $C_0$, and then pays $p_1$ but has group-$0$ demand. The seller sees only the reported group, so adaptive learning is fed mislabeled data. Buyers here know the posted gap exactly (the regime $H(T)=0$); the ``never learn'' benchmark has group-$0$ buyers always misreport. The exploration phase uses a common price, so no one misreports there.
+
+\subsection{Metrics and protocol}
+Cumulative pseudo-regret (expected revenue of the clairvoyant fair policy minus expected revenue of the policy, using the true group), maximum realized price gap, total revenue and the share of misreporting rounds. A seed fixes features, groups and noise, so policies are compared on identical data. Unless stated, results are mean $\pm$ standard error over 30 seeds (40 in Table~\ref{tab:sens}, Figure~\ref{fig:results}; 30 in the horizon sweep). Code: \texttt{code/sim.py} (setting A, closed form), \texttt{code/sim2.py} (general simulator), \texttt{code/exps.py}, and \texttt{code/example\_shirt.py} (shirt-store reading).
+
+\section{Evidence and analysis}
+\label{sec:evidence}
+\subsection{Setting A: main comparison}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figs/results.pdf}
+  \caption{Left: cumulative regret against the clairvoyant fair benchmark (setting A, $\delta=0.5$, mean $\pm2$ s.e., 40 seeds). Right: revenue lost by the clairvoyant fair seller relative to the unconstrained one. The fair seller gives up 6.7\% at $\delta=0.5$ and nothing for $\delta\ge2$.}
+  \label{fig:results}
+\end{figure}
+\begin{table}[t]
+  \caption{Setting A, $\delta=0.5$, 40 seeds: cumulative regret at rounds 1000, 2500, 5000, and total expected revenue over $T=5000$. Shorter exploration and no forced exploration give the lowest regret at $T=5000$.}
+  \label{tab:sens}
+  \centering\small
+  \begin{tabular}{lcccc}
+    \toprule
+    Policy & $t=1000$ & $t=2500$ & $t=5000$ & Revenue \\
+    \midrule
+    ETC $\tau=1$ & $1105\pm28$ & $1111\pm28$ & $1120\pm28$ & 30082 \\
+    ETC $\tau=2$ & $2218\pm37$ & $2222\pm36$ & $2227\pm37$ & 28975 \\
+    ETC $\tau=4$ & $4379\pm53$ & $4381\pm53$ & $4383\pm53$ & 26819 \\
+    Adaptive $c=0$ & $930\pm26$ & $931\pm26$ & $932\pm26$ & 30270 \\
+    Adaptive $c=0.5$ & $942\pm26$ & $952\pm26$ & $963\pm26$ & 30240 \\
+    Adaptive $c=1$ & $978\pm26$ & $1015\pm26$ & $1056\pm26$ & 30146 \\
+    Adaptive $c=2$ & $1122\pm26$ & $1267\pm26$ & $1431\pm26$ & 29771 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+At $T=5000$ the adaptive policy with $c=1$ loses about half as much as the default baseline with $\tau=2$: $1056\pm26$ against $2227\pm37$. The paired difference is $1171\pm30$, and the adaptive policy is better in all 40 seeds. The largest gap we ever saw equals $\delta$ for both policies and never goes above it, so \textbf{H2 holds}. That is built in, because every price comes from \eqref{eq:fair} whatever the estimates are. How much the baseline loses depends heavily on how long it explores. With $\tau=1$ it reaches $1120\pm28$, within about 6\% of the adaptive policy, and with $\tau=4$ it gets $4383\pm53$. So most of the gain at $T=5000$ comes from exploring with random prices for less time, not from continual learning itself. For every policy, most of the regret is built up in the first few hundred rounds (Figure~\ref{fig:results}, left).
+
+\subsection{Effect of the horizon}\label{sec:horizon}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figs/results2.pdf}
+  \caption{Left: final regret versus horizon in setting A ($\delta=0.5$, 20 seeds, $\pm2$ s.e., log--log). The baseline grows roughly like $\sqrt T$ (slope 0.47 between $T=5000$ and 20000); the adaptive policy is approximately flat (slopes $-0.05$ for $c=0$ and $0.05$ for $c=1$). Right: strategic buyers in setting B with $C_0=0.8$ (30 seeds): regret jumps once $\delta>C_0$.}
+  \label{fig:results2}
+\end{figure}
+Table~\ref{tab:tuned} (standard columns, 30 seeds) and Figure~\ref{fig:results2} (left, 20 earlier seeds) put limits on H1. At $T=1000$ the baseline with $\tau=1$ (warm-up $T_0=32$) does \emph{better} than the adaptive policy, whose 60-round warm-up costs more. The two curves cross somewhere between $T=2500$ and $5000$. For larger $T$ the baseline's regret keeps growing at about a $\sqrt T$ rate (slope $0.47$ between 5000 and 20000), which fits with committing to estimates built from only $O(\sqrt T)$ samples. The adaptive policy's regret stays roughly flat: at $T=20000$ it is $903\pm29$ ($c=0$) against $2201\pm41$ for the baseline, and at $T=50000$ it is 958 against 3485. Six horizons are too few to tell a constant from logarithmic growth. \textbf{H1 is supported for $T\gtrsim5000$ and rejected at $T=1000$ with the default $n_0$ (Section~\ref{sec:stress}).}
+
+\subsection{Robustness and context diversity}
+\begin{table}[t]
+  \caption{Setting A, $T=5000$, $\delta=0.5$, 30 seeds: final regret when one design parameter is changed. The $d=10$ design adds features with coefficient $0.3$.}
+  \label{tab:robust}
+  \centering\small
+  \input{tables/t_robust}
+\end{table}
+Table~\ref{tab:robust} changes the noise, the dimension and the group share. Greedy adaptive learning has the lowest regret in all six rows. The baseline reacts more to noise, going from $1091\pm32$ at $\sigma=0.25$ to $1431\pm69$ at $\sigma=2$, while the adaptive policy moves only from $922\pm31$ to $975\pm31$. A larger share of group $0$ ($q=0.8$) raises regret for every policy, which is the direction \citet{liu2026fairstrategic} also report. With $d=10$ we get \emph{lower} regret, the opposite of what they report. Our version adds features with small coefficients that increase price variation, so this is not a like-for-like test, and we have no further explanation.
+
+\begin{table}[t]
+  \caption{Context diversity (setting A, $T=5000$, 30 seeds). Features are uniform on $[0.5-w,0.5+w]$; $w=0$ means constant features. Top block: default noise and warm-up; bottom block: harder (noise $\sigma=2$, short warm-up $n_0=10$).}
+  \label{tab:div}
+  \centering\small
+  \input{tables/t_div}
+\end{table}
+For \textbf{H3}, Table~\ref{tab:div} shows that the width of the features makes no difference in the default setting, because the random-price warm-up already pins down the price slope. In the harder block, the greedy policy has a larger mean and a much larger spread at $w=0$ ($569\pm135$ against $485\pm49$ for $c=1$). That hints at occasional lock-in, but the difference is not statistically clear. \textbf{So we could not produce a clear greedy failure.} Forced exploration was not needed in our experiments, and the evidence that it \emph{would} matter with poor diversity is weak.
+
+\subsection{Setting B: replication-style comparison and strategic buyers}
+\begin{table}[t]
+  \caption{Setting B (settings reported by Liu--Sun, $T=5000$, $\delta=0.799$, $C_0=0.8$, 30 seeds). Regret against the clairvoyant fair benchmark; misreport rate over all rounds.}
+  \label{tab:repl}
+  \centering\small
+  \input{tables/t_repl}
+\end{table}
+Table~\ref{tab:repl} reports \textbf{H5}. Our implementation of their policy (ETC $\tau=10$, truthful buyers) has regret $1308\pm9$ against $2009\pm13$ for the never-learning-buyers benchmark, a 34.9\% reduction, the same order as the 30.71\% and 35.06\% they report; this is a sanity check rather than a reproduction, since $T$ and their buyer learners differ. The adaptive policy reduces regret by about a factor of ten relative to the policy with $\tau=10$ ($127\pm4$ versus $1308\pm9$) and by a factor of three relative to $\tau=2$ ($361\pm9$); in this setting the warm-up of $\tau=10$ takes 708 of 5000 rounds.
+
+\begin{table}[t]
+  \caption{Setting B with $C_0=0.8$ and varying $\delta$ (30 seeds). Regret and share of rounds in which group-0 buyers misreport.}
+  \label{tab:strat}
+  \centering\small
+  \input{tables/t_strat}
+\end{table}
+For \textbf{H4}, Table~\ref{tab:strat} and Figure~\ref{fig:results2} (right) show regret flat in $\delta$ up to $0.799$ with no misreporting, and a jump at $\delta\ge1.0$: ETC from $1308$ to $1824$ and adaptive ($c=0$) from $127$ to $307$, with misreporting in 11.0\% (ETC) and 2.5\% (adaptive) of rounds. Misreporting only happens in rounds where the posted gap exceeds $C_0$, hence the small rates, and the adaptive policy posts such gaps less often. Misreported rounds are fed to the adaptive learner with the wrong label, yet it remains far better than the baseline. \textbf{H4 is supported}, within the limits of our simple buyer model: in the main runs buyers know the gap exactly, and Section~\ref{sec:stress} adds buyers that learn it with a regression tree.
+
+\subsection{Price of fairness}
+The clairvoyant fair seller loses 6.7\% of revenue at $\delta=0.5$ and 2.7\% at $\delta=1$ relative to the unconstrained seller, and nothing once the constraint is slack ($\delta\ge2$; Figure~\ref{fig:results}, right). The loss from a poorly chosen exploration phase is larger than this at the horizons we study.
+
+\subsection{Reading setting A as a shirt store}
+To connect the numbers to the running example, we read setting A as a stylized shirt shop. The three features are rarity, condition and era appeal, each between 0 and 1. Group $0$ is buyers in the UK and group $1$ is buyers abroad, who are willing to pay more. Prices are in arbitrary units. All the parameters are the invented ones from Section~\ref{sec:approach}; nothing is fitted to any real company. Table~\ref{tab:shirt} applies the closed-form prices to three example shirts at $\delta=0.5$. Without the rule the shop would charge buyers abroad about 1.8 to 2.1 units more than UK buyers for the same shirt. The rule pulls the two prices together to a gap of exactly $0.5$, which raises the UK price and lowers the price abroad.
+
+\begin{table}[t]
+  \caption{Worked pricing example in the shirt-store reading of setting A ($\delta=0.5$, arbitrary price units). ``Best'' is each group's price without the fairness rule; ``Fair'' is the price pair that maximizes expected revenue under the rule. Script: \texttt{code/example\_shirt.py}.}
+  \label{tab:shirt}
+  \centering\small
+  \input{tables/t_shirt}
+\end{table}
+
+Over $T=5000$ sales (average of 40 seeds), a fair shop that knew demand would earn about $31{,}202$ units. A shop that stops experimenting after the $\tau=2$ trial earns $28{,}975$, which is $7.1\%$ less, and a shop that keeps learning (adaptive, $c=1$) earns $30{,}146$, which is $3.4\%$ less. A shop that ignored fairness and knew demand would earn $33{,}450$, so the rule itself costs $6.7\%$. In this story, then, the cost of learning is of the same order as the cost of fairness. This reading shares the caveat of Section~\ref{sec:evidence}: a shorter trial ($\tau=1$) would close most of the gap (it earns $3.6\%$ less), so the numbers should not be taken as a forecast for any real store.
+
+\subsection{Stress tests of our own limitations}\label{sec:stress}
+We added experiments aimed at the weakest points above (code: \texttt{sim3.py}, \texttt{exps3.py}).
+\paragraph{Tuning both sides.} The warm-up length matters. With $n_0$ from 10 to 200 the greedy adaptive regret at $T=5000$ rises from 184 to 3{,}121 (40 seeds), so our default $n_0=60$ was far from the best choice. We therefore also tuned the baseline: ETC with $\tau=0.25$ (18 rounds) gets 445 against 1{,}120 for $\tau=1$, although $\tau=0.1$ (8 rounds) fails (2{,}574). Table~\ref{tab:tuned} shows that tuned adaptive is 2.6 to 4.4 times lower than tuned ETC for every $T\ge1000$ we tried, and that ETC regret keeps growing while adaptive regret grows slowly. So the short-horizon win of the baseline in Section~\ref{sec:horizon} came from the default $n_0$. Tuning used the true simulator, which a real seller does not have.
+\paragraph{Configurations, misspecification, learning buyers.} Over 30 random configurations ($\alpha_g\in[-1.6,-0.6]$, random $\beta_g$, $q\in[0.3,0.7]$, $\sigma\in[0.25,1]$; $T=5000$, 10 seeds each) the default adaptive policy ($n_0=60$, $c=1$) beats the better of ETC $\tau\in\{1,2\}$ in 27 of 30, with median regret ratio 0.94 (range 0.88--1.02), a small gain. Adding a $\gamma p^2$ demand term that no policy can fit  raises all regrets: at $\gamma=0,0.03,0.06,0.1$ the greedy adaptive policy has 865, 535, 4{,}451, 4{,}449 against 800, 600, 5{,}173, 13{,}169 for ETC $\tau=1$ ($T=3000$, 20 seeds), and the gap stays within $\delta$. When buyers predict the gap with a regression tree (setting B, $\delta>C_0$, 30 seeds) at $\delta=1.0$ they misreport about as often as buyers who know it (10\% against 11\% of rounds for ETC) and regret is 1{,}741 for ETC and 315 for adaptive, against 1{,}824 and 307 for buyers who know the gap and 2{,}119 and 676 for buyers who never learn; the ordering is unchanged. These buyers are our construction, not the tree or neural learners of \citet{liu2026fairstrategic}.
+\input{tables/t_extra}
+
+\section{Related work and limitations}
+\label{sec:related}
+\paragraph{Related work.} Fairness in dynamic pricing has been studied with unknown demand and no contexts \citep{cohen2025fairness,chen2023fairness}; \citet{liu2026fairstrategic} add features and strategic misreporting. Personalized pricing with many features is studied by \citet{ban2021personalized}, and changing demand by \citet{jiang2026nonstationary}. Our work is an empirical study of exploration schedules inside one of these models and proves nothing new; we do not review the literature on greedy or low-exploration policies in contextual bandits, which would be needed to position the finding that greedy re-estimation works here.
+
+\paragraph{Limitations and failure modes.} (i) The simulators are well specified except in the misspecification test, which uses one particular quadratic term. (ii) Our strategic buyers are simple; the tree-based buyers are ours, not theirs, and in setting A we assume labels are observed. (iii) We could not find public code for \citet{liu2026fairstrategic}, so the baseline is our reading of the published description and our numbers may differ from theirs. (iv) Parameters are simulated: we now cover 30 random configurations and horizons to $50000$, but all within one model family, and the tuned warm-up ($n_0=10$, below the number of parameters) depends on a low noise level and on knowing the simulator. (v) We use no real data. The HMDA loan records used by Liu and Sun come from a site our environment could not reach, so we did not reproduce that experiment. (vi) Group labels are observed while learning, so privacy and labeling problems are untested. Next steps: the HMDA-calibrated setting, their code if released, and a UCB-style comparison.
+
+
+
+\paragraph{Conclusion.} In this linear, fairness-constrained pricing model, a seller who keeps learning loses much less revenue than one who commits after $\Theta(\sqrt T)$ rounds of random prices, once $T$ is moderately large, and the price-gap rule holds exactly. The gain mostly comes from not wasting rounds on wide random-price exploration and from not stopping learning. With default settings the commit policy wins at very short horizons, but a tuned warm-up removes that, and the tolerance $\delta$ has to stay below the manipulation cost $C_0$ so that buyers do not misreport.
+
+\section*{Contributions of each member}
+Santiago Velasquez and Nicolas Tovar worked together on all parts of the project: choosing the question, the experiments and their analysis, the writing, and the presentation. \textbf{Code:} [GitHub link], with the simulator and experiment scripts in the \texttt{code/} folder.
+
+\textbf{Use of AI assistance.} This paper and its code were prepared with substantial help from Claude (Anthropic), which was used to write the simulation code, run the experiments, verify sources and draft and edit the text. The authors chose the track and the base paper, and are responsible for the content.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\section{Appendix}
+\subsection{Algorithms}
+\label{app:alg}
+\paragraph{ETC.} (1) For $t\le T_0$: draw $p\sim U(0.01,B)$ and post it to both groups; store $(p,\tilde x_t,y_t)$ by group. (2) At $t=T_0$ fit OLS of $y$ on $(p,\tilde x)$ for each group. (3) For $t>T_0$: compute $\hat b_g=\hat\beta_g^\top\tilde x_t$, post the fair prices from the estimates with threshold $\delta-c_\delta\sqrt{\log T_0/T_0}$ (0 tightening in setting A).
+\paragraph{Adaptive.} (1) For $t\le n_0$: as above. (2) For $t>n_0$: update ridge estimates for each group from the \emph{reported} group's data; compute fair prices from the estimates; post $p_g+\eta_t$, $\eta_t=c\,t^{-1/4}\xi_t$, $\xi_t\in\{\pm1\}$ equiprobable and common to both groups.
+
+\subsection{Source verification log}
+Status as of 23 November 2026. ``Verified'' means we opened the source and checked it.
+\begin{itemize}
+  \item \citet{liu2026fairstrategic}: authors, arXiv dates (v1 25 Jan 2025, v2 14 Mar 2026), abstract and the main-text sections on setup, simulations and loan data \textbf{verified} on arXiv through a text extraction tool; proofs not read. The abstract reports a 35.06\% regret reduction, whereas the extracted text of Section 6 reports 30.71\%; \textbf{unresolved}. One retrieval of the arXiv page showed a comment ``accepted by JASA''; another did not, so journal acceptance is \textbf{not confirmed}.
+  \item \citet{cohen2025fairness}: authors, journal (\emph{Operations Research}, early access) and abstract \textbf{verified} through a secondary index; publisher page not opened. DOI 10.1287/opre.2023.0123 as listed there. Volume and pages: \textbf{not verified}. Full text not read.
+  \item \citet{chen2023fairness}: authors (four, including Lyu), dates (v1 Nov 2021, v2 Jul 2023), abstract, constraint definition, policy structure and the $T^{4/5}$ upper and lower bounds \textbf{verified} on arXiv. No journal listed.
+  \item \citet{ban2021personalized}: \emph{Management Science} 67(9):5549--5568, September 2021, abstract results \textbf{verified} on several indexes; full text not read.
+  \item \citet{jiang2026nonstationary}: authors Feiyu Jiang and Zifeng Zhao and abstract \textbf{verified} on arXiv (2607.24115), submission date shown as 25 August 2026. Full text not read; venue unknown.
+\end{itemize}
+
+\subsection{AI-assisted process}
+This project was done with Claude (Anthropic) as the main drafting and coding assistant. We list what it did, what was checked, and what went wrong along the way, since the errors are part of the evidence on what current AI can and cannot do for a paper like this.
+\begin{itemize}
+  \item \textbf{What the AI did:} wrote the simulators and experiment scripts, ran them, drafted the text, built the tables and figures, and checked the sources.
+  \item \textbf{What was checked:} every reported number comes from the scripts in \texttt{code/} with fixed seeds; the source log above records what was opened and what was not; claims we could not verify are marked as such (for example the 35.06\% versus 30.71\% discrepancy).
+  \item \textbf{Errors caught and fixed:} invented or wrong author names in the first bibliography (Chen et al.\ have four authors; Jiang and Zhao were wrong); a first version of H1 that claimed lower regret for every $\delta$ and horizon, which the horizon sweep disproved at $T=1000$; mixed seed counts across tables; and a wording that implied the baseline was Liu and Sun's published code.
+  \item \textbf{Limits that remain:} no proofs were read or produced, there is no real data, and the baseline is our reading of the published description.
+\end{itemize}
+
+\end{document}
